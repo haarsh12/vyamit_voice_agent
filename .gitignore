@@ -184,6 +184,11 @@ $RECYCLE.BIN/
 # Node modules (if any tooling uses it)
 node_modules/
 
+# SSH keys and sensitive files
+ssk_wes
+ssk_wes/
+*ssk_wes*
+
 # Documentation with sensitive info (optional)
 *CREDENTIALS*.md
 # Note: Deployment guides are now included for Render deployment
