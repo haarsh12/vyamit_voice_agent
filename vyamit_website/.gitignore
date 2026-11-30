@@ -78,3 +78,9 @@ debug.log
 
 # Vercel
 .vercel
+
+# Large binary files (APK, images, etc.)
+*.apk
+*.ipa
+public/downloads/**/*.apk
+public/downloads/**/*.ipa

@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     app_name: str = "Vyamit Backend"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
-    cors_origins: str = "http://localhost:3000,http://localhost:8080"
+    # Vite's default development server runs on 5173. Keep explicit origins
+    # (rather than a wildcard) because this API accepts bearer credentials.
+    cors_origins: str = "http://localhost:3000,http://localhost:5173,http://localhost:8080"
 
     jwt_secret_key: SecretStr | None = None
     jwt_access_token_minutes: int = Field(default=60 * 24 * 7, ge=5, le=60 * 24 * 30)
