@@ -3,6 +3,8 @@ const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replac
 export type Profile = { user_id: number; phone_number: string; shop_name: string; owner_name: string; address: string; phone2?: string | null; shop_category?: string | null }
 export type Item = { id: string; names: string[]; price: number; unit: string; category: string; gst_rate: number }
 export type AuthResult = Profile & { access_token: string; token_type: string; is_new_user: boolean }
+export type Customer = { id: number; name: string; phone_number: string | null; total_bills: number; total_spent: number; ledger_balance: number; last_purchase_date: string | null }
+export type Bill = { id: number; total_amount: number; total_items: number; customer_name?: string | null; customer_phone?: string | null; payment_method: string; bill_type: string; billing_source: string; bill_date: string; items: Array<{ name: string; quantity: number; price: number; total: number }> }
 
 export class ApiError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status } }
 
@@ -28,4 +30,6 @@ export const api = {
   bills: (token: string) => request<{ bills?: unknown[] }>('/analytics/bills', {}, token),
   createBill: (token: string, payload: unknown) => request<Record<string, unknown>>('/analytics/bills', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(payload) }, token),
   voiceToken: (token: string) => request<{ server_url: string; participant_token: string; room_name: string }>('/voice/token', { method: 'POST', body: JSON.stringify({}) }, token),
+  customers: (token: string) => request<{ customers: Customer[]; total: number; total_outstanding_ledger: number }>('/customers/', {}, token),
+  customerBills: (token: string, id: number) => request<{ bills: Bill[] }>(`/customers/${id}/bills`, {}, token),
 }

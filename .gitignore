@@ -192,3 +192,99 @@ ssk_wes/
 # Documentation with sensitive info (optional)
 *CREDENTIALS*.md
 # Note: Deployment guides are now included for Render deployment
+
+# ===================== DOCKER ==============================
+
+# Docker environment
+.env
+.env.production
+.env.staging
+.env.development
+
+# Docker volumes (if mounted locally)
+postgres_data/
+redis_data/
+
+# GCP credentials file
+gcp-credentials.json
+*service-account*.json
+
+# Database backups (keep these separate from repo)
+*.sql
+*.sql.gz
+backups/
+
+# ===================== FRONTEND MOBILE APP =================
+
+# Flutter mobile app specific
+frontend_mobileapp/.dart_tool/
+frontend_mobileapp/build/
+frontend_mobileapp/.packages
+frontend_mobileapp/.flutter-plugins
+frontend_mobileapp/.flutter-plugins-dependencies
+frontend_mobileapp/.metadata
+frontend_mobileapp/coverage/
+
+# Android
+frontend_mobileapp/android/.gradle/
+frontend_mobileapp/android/app/build/
+frontend_mobileapp/android/local.properties
+frontend_mobileapp/android/captures/
+frontend_mobileapp/android/.cxx/
+frontend_mobileapp/android/key.properties
+frontend_mobileapp/android/app/google-services.json
+
+# iOS
+frontend_mobileapp/ios/Pods/
+frontend_mobileapp/ios/.symlinks/
+frontend_mobileapp/ios/Flutter/Flutter.framework
+frontend_mobileapp/ios/Flutter/Flutter.podspec
+frontend_mobileapp/ios/Runner/GoogleService-Info.plist
+
+# Generated files
+frontend_mobileapp/*.g.dart
+frontend_mobileapp/*.freezed.dart
+
+# ===================== WEBSITE (REACT) =====================
+
+# Dependencies
+vyamit_website/node_modules/
+vyamit_website/.pnp
+vyamit_website/.pnp.js
+
+# Production build
+vyamit_website/dist/
+vyamit_website/build/
+
+# Testing
+vyamit_website/coverage/
+
+# Misc
+vyamit_website/.DS_Store
+vyamit_website/*.local
+vyamit_website/.env
+vyamit_website/.env.local
+vyamit_website/.env.production.local
+vyamit_website/.env.development.local
+vyamit_website/.env.test.local
+
+# Debug logs
+vyamit_website/npm-debug.log*
+vyamit_website/yarn-debug.log*
+vyamit_website/yarn-error.log*
+vyamit_website/pnpm-debug.log*
+
+# Editor
+vyamit_website/.vscode/
+vyamit_website/.idea/
+
+# ===================== DOCUMENTATION =======================
+
+# Keep all documentation but exclude drafts
+*DRAFT*.md
+*draft*.md
+*TODO_PRIVATE*.md
+
+# Exclude any personal notes
+PERSONAL_NOTES.md
+MEETING_NOTES.md

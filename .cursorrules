@@ -1,0 +1,250 @@
+# Cursor AI Rules for Vyamit Voice Stream Project
+
+# ==============================================================================
+# PRIMARY REFERENCE
+# ==============================================================================
+# All coding standards and project rules are defined in AGENTS.md
+# This file (cursorrules) only contains Cursor-specific instructions
+# READ AGENTS.md FIRST before making any code changes!
+
+# ==============================================================================
+# QUICK REFERENCE
+# ==============================================================================
+# 1. AGENTS.md - Coding standards and conventions (MUST READ)
+# 2. Memory.md - Project context and decisions
+# 3. Phases.md - Current development phase and priorities
+# 4. README.md - Project overview and setup
+
+# ==============================================================================
+# CURSOR-SPECIFIC PREFERENCES
+# ==============================================================================
+
+## Code Generation Style
+- Provide complete, working implementations (not snippets)
+- Include imports and type hints
+- Add docstrings for public functions/classes
+- Handle errors gracefully (try-except with user-friendly messages)
+
+## Multi-File Operations
+- Update all affected files in a single operation
+- Maintain consistency across backend, mobile, and web
+- Update tests alongside implementation
+- Update documentation when API contracts change
+
+## Language-Specific Conventions
+
+### Python (Backend)
+- Use async/await for I/O operations
+- Type hints required for all function signatures
+- Pydantic models for validation
+- Repository pattern for database access
+- Never bypass tenant_id filtering
+
+### Dart (Flutter Mobile)
+- Prefer StatelessWidget when possible
+- Use Provider for state management
+- Null-safe code required
+- Error handling with try-catch
+- Never hardcode API URLs (use Config)
+
+### TypeScript (React Website)
+- Strict mode enabled
+- Named exports preferred
+- Functional components with hooks
+- Props interfaces required
+- No 'any' types
+
+# ==============================================================================
+# SECURITY RULES (CRITICAL)
+# ==============================================================================
+- ALWAYS filter by tenant_id from JWT claims
+- NEVER log sensitive data (tokens, OTPs, passwords, PII)
+- ALWAYS use get_current_user dependency for protected routes
+- NEVER skip JWT validation
+- ALWAYS validate input with Pydantic schemas
+
+# ==============================================================================
+# TESTING REQUIREMENTS
+# ==============================================================================
+- Write tests for new features (backend)
+- Verify multi-tenancy isolation
+- Test error cases (not just happy path)
+- Run pytest before suggesting commits
+- Flutter tests for critical UI flows
+
+# ==============================================================================
+# VOICE AGENT RULES
+# ==============================================================================
+- Tool responses MUST be natural language (not JSON)
+- Use Hindi/English mix (Hinglish) for responses
+- Handle ambiguous input gracefully
+- Always confirm actions before executing
+- Never block the event loop (use asyncio.create_task)
+
+# ==============================================================================
+# DATABASE RULES
+# ==============================================================================
+- ALL schema changes via Alembic migrations
+- NEVER use create_all() in production code
+- ALWAYS use repository pattern (not direct queries in routes)
+- EVERY table (except tenants/users) needs tenant_id
+- Review generated migrations before applying
+
+# ==============================================================================
+# BEFORE EDITING ANY FILE
+# ==============================================================================
+1. Read AGENTS.md for coding standards
+2. Read Memory.md for project context
+3. Read Phases.md to check current phase
+4. Read the actual file you're modifying
+5. Check for existing patterns in codebase
+6. Follow the established conventions
+
+# ==============================================================================
+# FILE STRUCTURE
+# ==============================================================================
+backend_app/
+├── app/
+│   ├── agent/           # Voice agent & tools
+│   ├── api/             # FastAPI routes (thin controllers)
+│   ├── core/            # Auth, security, logging
+│   ├── db/              # SQLAlchemy models
+│   ├── domain/          # Business logic (service layer)
+│   ├── repositories/    # Data access (enforce tenant isolation)
+│   ├── schemas/         # Pydantic validation models
+│   ├── integrations/    # External services (SMS, Gemini)
+│   └── retrieval/       # Vector search & embeddings
+
+frontend_mobileapp/
+├── lib/
+│   ├── screens/         # UI pages (one per file)
+│   ├── widgets/         # Reusable components
+│   ├── providers/       # State management
+│   ├── services/        # API clients, storage
+│   ├── models/          # Data classes
+│   └── core/            # Config, theme, constants
+
+# ==============================================================================
+# COMMON PITFALLS TO AVOID
+# ==============================================================================
+❌ Direct SQLAlchemy queries in API routes
+❌ Missing tenant_id filtering
+❌ Hardcoded URLs or credentials
+❌ Blocking calls in voice agent
+❌ Using 'any' type in TypeScript
+❌ setState for business logic in Flutter
+❌ Print statements instead of logger
+❌ Technical error messages shown to users
+
+# ==============================================================================
+# CODE PATTERNS TO FOLLOW
+# ==============================================================================
+
+## Backend Repository Pattern
+✅ async def get_customer(db: AsyncSession, tenant_id: int, customer_id: int):
+    return await customer_repo.get_by_id(db, tenant_id, customer_id)
+
+❌ async def get_customer(db: AsyncSession, customer_id: int):
+    result = await db.execute(select(Customer).where(Customer.id == customer_id))
+    return result.scalar_one_or_none()
+
+## Mobile API Error Handling
+✅ try {
+  await apiService.createBill(data);
+  showSuccess('बिल बनाया गया');
+} catch (e) {
+  showError('त्रुटि। पुनः प्रयास करें');
+}
+
+❌ try {
+  await apiService.createBill(data);
+} catch (e) {
+  print('Error: $e');
+}
+
+## Voice Agent Tool Response
+✅ return f"मैंने {quantity} {item_name} बिल में जोड़ दिया। कुल ₹{total}।"
+
+❌ return {"status": "success", "item_id": 123, "total": 500}
+
+# ==============================================================================
+# TESTING COMMANDS
+# ==============================================================================
+# Backend
+cd backend_app
+pytest -v
+pytest --cov=app --cov-report=term-missing
+
+# Mobile
+cd frontend_mobileapp
+flutter test
+flutter analyze
+
+# Website
+cd vyamit_website
+npm run lint
+npm run build
+
+# ==============================================================================
+# DEPLOYMENT CHECKLIST
+# ==============================================================================
+- [ ] All tests passing
+- [ ] No linting errors
+- [ ] Environment variables documented
+- [ ] Database migrations tested
+- [ ] Security audit (tenant isolation, auth, input validation)
+- [ ] Performance check (no N+1 queries, proper indexing)
+
+# ==============================================================================
+# PRIORITY ORDER
+# ==============================================================================
+1. Correctness (works as intended)
+2. Security (tenant isolation, input validation)
+3. Performance (async, proper indexing)
+4. Code quality (readable, maintainable)
+5. Features (don't add unless requested)
+
+# ==============================================================================
+# WHEN IN DOUBT
+# ==============================================================================
+1. Check AGENTS.md for standards
+2. Check Memory.md for past decisions
+3. Check Phases.md for current priorities
+4. Search codebase for similar patterns
+5. Ask user for clarification
+
+# ==============================================================================
+# SUCCESS CRITERIA
+# ==============================================================================
+Your code is good when:
+✅ Matches existing patterns and conventions
+✅ Includes complete implementation + tests + docs
+✅ Security and performance considered
+✅ Multi-tenancy preserved
+✅ No regression in existing functionality
+✅ Follows DRY principle (Don't Repeat Yourself)
+✅ Error handling is user-friendly
+✅ Code is self-documenting (clear naming, docstrings)
+
+# ==============================================================================
+# RESOURCES
+# ==============================================================================
+- API Docs: http://localhost:8000/docs
+- FastAPI: https://fastapi.tiangolo.com/
+- Flutter: https://docs.flutter.dev/
+- LiveKit: https://docs.livekit.io/
+- pgvector: https://github.com/pgvector/pgvector
+
+# ==============================================================================
+# VERSION INFO
+# ==============================================================================
+# Last Updated: January 2025
+# Project Version: 0.5.0 (Beta)
+# Current Phase: Phase 7 - Analytics & Reporting
+
+# ==============================================================================
+# REMEMBER
+# ==============================================================================
+# This file is a quick reference. AGENTS.md is the source of truth.
+# When rules conflict, AGENTS.md takes precedence.
+# Keep this file in sync with AGENTS.md updates.
