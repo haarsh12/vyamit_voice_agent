@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vyamitai.com/sitemap.xml
+Sitemap: https://vyamitai.com/sitemap-index.xml
+
+# Helpful crawling hints for search engines
+Host: vyamitai.com

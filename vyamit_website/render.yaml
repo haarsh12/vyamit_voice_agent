@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: vyamit-ai-website
+    runtime: static
+    # Set root directory to vyamit_website folder within monorepo
+    rootDir: vyamit_website
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    # Enable auto-deploy on push to main branch
+    autoDeploy: true
+    branch: main
+    # Rewrite all routes to index.html for SPA routing
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    # Headers for security and caching
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      # Cache static assets for 1 year
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

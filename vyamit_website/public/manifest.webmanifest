@@ -1,0 +1,17 @@
+{
+  "name": "Vyamit AI",
+  "short_name": "Vyamit AI",
+  "description": "Vyamit AI, or Vyapar Mitra AI, is a voice-first shop management app for Indian businesses, featuring billing, inventory, ledger and udhaar management, and GST-ready billing.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f8f3",
+  "theme_color": "#b7ed37",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
