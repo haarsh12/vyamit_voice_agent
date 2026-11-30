@@ -1,6 +1,6 @@
 # Vyamit Website - Render Deployment Guide (Monorepo Setup)
 
-This guide will walk you through deploying the Vyamit AI website from the manthan_hack monorepo to Render as a static site.
+This guide will walk you through deploying the Vyamit AI website from the manthan_hack monorepo to Render as a static site. .
 
 ## 📦 Repository Structure
 
