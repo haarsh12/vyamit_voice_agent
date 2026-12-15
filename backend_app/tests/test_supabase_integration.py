@@ -53,7 +53,7 @@ async def test_supabase_schema_and_vector_security_after_migration() -> None:
         "gst_configurations", "gst_invoice_sequences", "gst_invoices",
         "doctor_patients", "doctor_prescriptions", "voice_sessions",
         "workflow_drafts", "embedding_jobs", "agent_memory", "audit_events",
-        "idempotency_keys",
+        "idempotency_keys", "verified_customers", "customer_ledger_entries",
     }
     try:
         async with engine.connect() as connection:
@@ -63,7 +63,7 @@ async def test_supabase_schema_and_vector_security_after_migration() -> None:
             assert extension is True
 
             revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-            assert revision == "20260821_0006"
+            assert revision == "20260927_0010"
 
             tables = set((await connection.execute(text("""
                 SELECT tablename FROM pg_tables

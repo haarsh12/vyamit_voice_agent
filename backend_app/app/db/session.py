@@ -24,18 +24,59 @@ def get_engine() -> AsyncEngine | None:
     database_url = settings.async_database_url
     if database_url is None:
         return None
-    return create_async_engine(
-        database_url,
-        pool_pre_ping=True,
-        pool_recycle=300,
-        pool_size=5,
-        max_overflow=10,
-        pool_timeout=30,
-        connect_args={
-            "command_timeout": 30,
-            "statement_cache_size": 0,  # Required for Supabase pooler
+    
+    # Production-grade connection pool configuration
+    # Optimized for Supabase Supavisor pooler (transaction mode)
+    pool_config = {
+        # Pre-ping ensures connections are alive before use
+        "pool_pre_ping": True,
+        
+        # Recycle connections every 5 minutes to avoid stale connections
+        # Supabase pooler has a 10-minute idle timeout
+        "pool_recycle": 300,
+        
+        # Core pool size: number of connections kept open
+        # For Supabase free tier: max 60 concurrent connections
+        # Reserve 10 for admin/migrations, 50 for API pool
+        "pool_size": 10,  # Persistent connections per worker
+        
+        # Max overflow: additional connections under load
+        # Total max = pool_size + max_overflow per worker process
+        "max_overflow": 15,  # Burst capacity
+        
+        # Connection timeout: wait time before giving up
+        "pool_timeout": 30,
+        
+        # Supabase-specific connection arguments
+        "connect_args": {
+            # Command timeout for long-running queries
+            "command_timeout": 60,
+            
+            # Disable statement cache for Supabase Supavisor
+            # Required for transaction pooling mode
+            "statement_cache_size": 0,
+            
+            # Connection timeout at driver level
+            "timeout": 30,
+            
+            # Server settings for better performance
+            "server_settings": {
+                # Set timezone to UTC for consistency
+                "timezone": "UTC",
+                
+                # JIT can slow down first query, disable for predictable latency
+                "jit": "off",
+            },
         },
-    )
+        
+        # Echo SQL for debugging (disable in production)
+        "echo": False,
+        
+        # Echo pool events (useful for monitoring)
+        "echo_pool": "debug" if settings.app_env == "development" else False,
+    }
+    
+    return create_async_engine(database_url, **pool_config)
 
 
 @lru_cache
