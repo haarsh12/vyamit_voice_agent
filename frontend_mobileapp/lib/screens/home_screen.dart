@@ -1,7 +1,7 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:blue_thermal_printer/blue_thermal_printer.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart' as ble;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -13,6 +13,8 @@ import '../providers/inventory_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/bill_provider.dart';
 import '../services/printer_service.dart'; // Import the new service
+import '../services/printer_connection_service.dart';
+import '../services/printers/printer_profile.dart';
 import '../services/analytics_service.dart';
 import '../services/auth_token_store.dart';
 import '../services/api_client.dart';
@@ -47,12 +49,15 @@ class _HomeScreenState extends State<HomeScreen> {
   // --- STATE 2: PRINTER ---
   // Using the new Service
   final PrinterService _printerService = PrinterService();
+  final PrinterConnectionService _printerConnection =
+      PrinterConnectionService.instance;
   final AnalyticsService _analyticsService = AnalyticsService();
   final CustomerService _customerService = CustomerService(ApiClient());
 
   // Keep local state for UI updates
   BlueThermalPrinter bluetooth = BlueThermalPrinter.instance;
   List<BluetoothDevice> _devices = [];
+  List<ble.ScanResult> _bleDevices = [];
   BluetoothDevice? _connectedDevice;
   bool _isPrinterConnected = false;
 
@@ -164,7 +169,8 @@ class _HomeScreenState extends State<HomeScreen> {
             const Text("Printer Connected",
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 10),
-            Text("Connected to: ${_connectedDevice?.name ?? 'Unknown Device'}",
+            Text(
+                "Connected to: ${_printerConnection.activeProfile?.name ?? _connectedDevice?.name ?? 'Unknown Device'}",
                 style: const TextStyle(color: Colors.green)),
             const SizedBox(height: 20),
             SizedBox(
@@ -172,7 +178,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 onPressed: () {
-                  bluetooth.disconnect();
+                  _printerConnection.disconnect();
                   Navigator.pop(context);
                 },
                 child: const Text("Disconnect Printer",
@@ -187,10 +193,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _showConnectDialog() async {
     try {
-      List<BluetoothDevice> devices = await bluetooth.getBondedDevices();
-      setState(() => _devices = devices);
+      final results = await Future.wait([
+        bluetooth.getBondedDevices(),
+        _printerConnection.scanBlePrinters(),
+      ]);
+      setState(() {
+        _devices = results[0] as List<BluetoothDevice>;
+        _bleDevices = results[1] as List<ble.ScanResult>;
+      });
     } catch (e) {
-      print("Error getting devices: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not search for printers: $e')),
+        );
+      }
     }
 
     if (!mounted) return;
@@ -200,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) {
         return Container(
           padding: const EdgeInsets.all(16),
-          height: 400,
+          height: 500,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -208,19 +224,38 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 5),
               const Text(
-                  "Make sure printer is ON and Paired in Bluetooth Settings.",
+                  'Nearby BLE printers and paired Classic printers are shown.',
                   style: TextStyle(fontSize: 12, color: Colors.grey)),
               const SizedBox(height: 10),
               Expanded(
-                child: _devices.isEmpty
+                child: _devices.isEmpty && _bleDevices.isEmpty
                     ? const Center(
                         child: Text(
                             "No paired devices found.\nPlease pair in Android Settings."))
                     : ListView.separated(
-                        itemCount: _devices.length,
+                        itemCount: _bleDevices.length + _devices.length,
                         separatorBuilder: (_, __) => const Divider(),
                         itemBuilder: (context, index) {
-                          final device = _devices[index];
+                          if (index < _bleDevices.length) {
+                            final result = _bleDevices[index];
+                            final name =
+                                result.advertisementData.advName.isNotEmpty
+                                    ? result.advertisementData.advName
+                                    : result.device.platformName;
+                            return ListTile(
+                              leading: const Icon(Icons.bluetooth_searching,
+                                  color: AppColors.primaryGreen),
+                              title: Text(name.isEmpty ? 'BLE printer' : name),
+                              subtitle: Text(
+                                '${result.device.remoteId.str} • BLE (auto-detect)',
+                              ),
+                              onTap: () {
+                                Navigator.pop(context);
+                                _connectToBleDevice(result);
+                              },
+                            );
+                          }
+                          final device = _devices[index - _bleDevices.length];
                           return ListTile(
                             leading: const Icon(Icons.print,
                                 color: AppColors.primaryGreen),
@@ -245,11 +280,11 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text("Connecting to ${device.name}...")));
     try {
-      await bluetooth.connect(device);
+      await _printerConnection.connectClassic(device);
       // Do not wait for a plugin state-stream event to repaint the printer
       // icon. Some Bluetooth adapters only emit that event after the first
       // write, which made the connected icon appear grey.
-      final connected = (await bluetooth.isConnected) ?? false;
+      final connected = await _printerConnection.isConnected();
       if (mounted) {
         setState(() {
           _connectedDevice = connected ? device : null;
@@ -262,10 +297,128 @@ class _HomeScreenState extends State<HomeScreen> {
               content: Text('Printer connection was not completed.')),
         );
       }
+      if (connected && mounted) {
+        await _showPrinterCalibration();
+      }
     } catch (e) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text("Failed to connect: $e")));
     }
+  }
+
+  void _connectToBleDevice(ble.ScanResult result) async {
+    final name = result.advertisementData.advName.isNotEmpty
+        ? result.advertisementData.advName
+        : result.device.platformName;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Detecting $name…')),
+    );
+    try {
+      final profile = await _printerConnection.connectBle(result);
+      if (!mounted) return;
+      setState(() {
+        _connectedDevice = null;
+        _isPrinterConnected = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${profile.name} ready (${profile.driver.name}). Print a test slip to calibrate it.',
+          ),
+        ),
+      );
+      await _showPrinterCalibration();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to connect: $error')),
+      );
+    }
+  }
+
+  Future<void> _showPrinterCalibration() async {
+    final profile = _printerConnection.activeProfile;
+    if (profile == null || !mounted) return;
+    var selectedDriver = profile.driver;
+    var rotate180 = profile.rotate180;
+    var invert = profile.invert;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Calibrate printer'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                  'A test slip makes this printer profile work for future bills.'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<PrinterDriverKind>(
+                value: selectedDriver,
+                decoration:
+                    const InputDecoration(labelText: 'Printer protocol'),
+                items: PrinterDriverKind.values
+                    .map(
+                      (driver) => DropdownMenuItem(
+                        value: driver,
+                        child: Text(driver.name),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (driver) {
+                  if (driver != null)
+                    setDialogState(() => selectedDriver = driver);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Print upside down'),
+                value: rotate180,
+                onChanged: (value) => setDialogState(() => rotate180 = value),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Invert black and white'),
+                value: invert,
+                onChanged: (value) => setDialogState(() => invert = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await _printerConnection.updateCalibration(
+                  driver: selectedDriver,
+                  rotate180: rotate180,
+                  invert: invert,
+                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
+              child: const Text('Looks good'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await _printerConnection.updateCalibration(
+                  driver: selectedDriver,
+                  rotate180: rotate180,
+                  invert: invert,
+                );
+                try {
+                  await _printerConnection.printCalibrationTest();
+                } catch (error) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Test print failed: $error')),
+                    );
+                  }
+                }
+              },
+              child: const Text('Print test slip'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   List<Map<String, dynamic>> _billItemsForApi(Map<String, dynamic> billData) {

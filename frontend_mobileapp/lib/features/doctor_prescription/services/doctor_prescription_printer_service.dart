@@ -1,17 +1,18 @@
 import 'dart:typed_data';
 
-import 'package:blue_thermal_printer/blue_thermal_printer.dart';
 import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../models/prescription_draft.dart';
+import '../../../services/printer_connection_service.dart';
 
 /// Renders a portrait prescription specifically for 57/58 mm thermal paper.
 /// The printable 48 mm width maps to approximately 384 dots at 203 DPI.
 class DoctorPrescriptionPrinterService {
-  final BlueThermalPrinter _bluetooth = BlueThermalPrinter.instance;
+  final PrinterConnectionService _connection =
+      PrinterConnectionService.instance;
 
   Future<String> printPrescription(
     PrescriptionDraft draft,
@@ -21,7 +22,7 @@ class DoctorPrescriptionPrinterService {
     if (doctor.medicalRegistrationNumber.trim().isEmpty) {
       return 'Medical registration number is required before printing';
     }
-    if ((await _bluetooth.isConnected) != true) {
+    if (!await _connection.isConnected()) {
       return 'Printer not connected';
     }
 
@@ -177,11 +178,7 @@ class DoctorPrescriptionPrinterService {
         if (source == null) break;
         final raster =
             source.width == 384 ? source : img.copyResize(source, width: 384);
-        await _bluetooth.writeBytes(Uint8List.fromList([0x1b, 0x40]));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await _bluetooth.writeBytes(Uint8List.fromList(_rasterBytes(raster)));
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await _bluetooth.writeBytes(Uint8List.fromList([0x0a, 0x0a, 0x0a]));
+        await _connection.printImage(raster);
         sentToPrinter = true;
         break;
       }
@@ -256,32 +253,5 @@ class DoctorPrescriptionPrinterService {
     final hour = local.hour.toString().padLeft(2, '0');
     final minute = local.minute.toString().padLeft(2, '0');
     return '$day/$month/${local.year} $hour:$minute';
-  }
-
-  List<int> _rasterBytes(img.Image source) {
-    final data = <int>[0x1d, 0x76, 0x30, 0x00];
-    final widthBytes = (source.width + 7) ~/ 8;
-    data.addAll([
-      widthBytes % 256,
-      widthBytes ~/ 256,
-      source.height % 256,
-      source.height ~/ 256
-    ]);
-    for (var y = 0; y < source.height; y++) {
-      for (var xByte = 0; xByte < widthBytes; xByte++) {
-        var byte = 0;
-        for (var bit = 0; bit < 8; bit++) {
-          final x = (xByte * 8) + bit;
-          if (x >= source.width) continue;
-          final pixel = source.getPixel(x, y);
-          if (pixel.a == 0) continue;
-          var brightness = img.getLuminance(pixel).toDouble();
-          if (brightness <= 1.0) brightness *= 255;
-          if (brightness < 128) byte |= 1 << (7 - bit);
-        }
-        data.add(byte);
-      }
-    }
-    return data;
   }
 }

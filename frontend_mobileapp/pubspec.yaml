@@ -39,6 +39,7 @@ dependencies:
 
   # --- PRINTING & PDF ---
   blue_thermal_printer: ^1.2.3 # UPDATE: Version 2.0.4 supports 'image v4.x'
+  flutter_blue_plus: 1.36.8 # BLE GATT thermal printers (SOC/iPrint family)
   esc_pos_utils_plus: ^2.0.4 
   pdf: ^3.10.3
   printing: ^5.9.3

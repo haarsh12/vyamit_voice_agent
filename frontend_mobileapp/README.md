@@ -1,16 +1,11 @@
-# frontend_mobileapp
+# Vyamit mobile app
 
-A new Flutter project.
+## Thermal printers
 
-## Getting Started 
-This project is a starting point for a Flutter application.
+The app renders each receipt once and sends that same raster to a selected driver. The first connection saves a local profile (Bluetooth identifier, protocol, raster orientation, polarity and SOC darkness/speed settings), so no MAC address is committed in the app.
 
-A few resources to get you started if this is your first Flutter project:
+- **SOC / iPrint pocket printers:** scanned over BLE and fingerprinted from their `AE01` write characteristic. They use the `0x51 0x78` CRC-8 protocol.
+- **YHK printers:** connected as paired Classic Bluetooth printers. Choose the `yhk` protocol in the calibration dialog when the test slip needs YHK's start sequence, rotation or inversion.
+- **Standard ESC/POS printers:** connected as paired Classic Bluetooth printers, or over BLE UART when a known UART characteristic is found.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Pair Classic Bluetooth printers in Android settings first. For a new printer, tap the printer icon in the app, select it from nearby BLE or paired Classic devices, then use **Print test slip** and save the calibration that matches the paper output. A physical test slip remains necessary because no Bluetooth protocol can reliably report paper orientation or print darkness.

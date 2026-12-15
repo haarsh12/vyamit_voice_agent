@@ -7,9 +7,12 @@ import 'package:printing/printing.dart';
 import 'package:image/image.dart' as img; // v4 Library
 
 import '../models/shop_details.dart';
+import 'printer_connection_service.dart';
 
 class PrinterService {
   final BlueThermalPrinter bluetooth = BlueThermalPrinter.instance;
+  final PrinterConnectionService _connection =
+      PrinterConnectionService.instance;
 
   // Helper: Format quantity display with smart kg/gm conversion
   String _formatQuantityForPrint(String qtyDisplay, String unit) {
@@ -88,7 +91,7 @@ class PrinterService {
   }
 
   Future<bool> isConnected() async {
-    return (await bluetooth.isConnected) ?? false;
+    return _connection.isConnected();
   }
 
   Future<String> printBill(Map<String, dynamic> billData,
@@ -368,17 +371,7 @@ class PrinterService {
           final img.Image resizedImage =
               img.copyResize(originalImage, width: 384);
 
-          // B. Initialize Printer
-          await bluetooth.writeBytes(Uint8List.fromList([0x1b, 0x40]));
-          await Future.delayed(const Duration(milliseconds: 100));
-
-          // C. Send Image (Using the Fixed Transparent/Black Logic)
-          final List<int> printBytes = _generateRasterData(resizedImage);
-          await bluetooth.writeBytes(Uint8List.fromList(printBytes));
-
-          // D. Feed & Cut
-          await Future.delayed(const Duration(milliseconds: 100));
-          await bluetooth.writeBytes(Uint8List.fromList([0x0a, 0x0a, 0x0a]));
+          await _connection.printImage(resizedImage);
         }
         break;
       }
@@ -883,12 +876,7 @@ class PrinterService {
         final originalImage = img.decodeImage(imageBytes);
         if (originalImage == null) continue;
         final resizedImage = img.copyResize(originalImage, width: 384);
-        await bluetooth.writeBytes(Uint8List.fromList([0x1b, 0x40]));
-        await Future.delayed(const Duration(milliseconds: 100));
-        await bluetooth
-            .writeBytes(Uint8List.fromList(_generateRasterData(resizedImage)));
-        await Future.delayed(const Duration(milliseconds: 100));
-        await bluetooth.writeBytes(Uint8List.fromList([0x0a, 0x0a, 0x0a]));
+        await _connection.printImage(resizedImage);
         break;
       }
       return 'Success';
@@ -931,46 +919,5 @@ class PrinterService {
           pw.Text(label, style: style),
           pw.Text(value, style: style),
         ]);
-  }
-
-  // --- BIT PACKING (Fixed Black Background & Transparency) ---
-  List<int> _generateRasterData(img.Image src) {
-    List<int> data = [];
-    int width = src.width;
-    int height = src.height;
-
-    // Header: GS v 0 0
-    data.addAll([0x1d, 0x76, 0x30, 0x00]);
-
-    int widthBytes = (width + 7) ~/ 8;
-    data.add(widthBytes % 256);
-    data.add(widthBytes ~/ 256);
-    data.add(height % 256);
-    data.add(height ~/ 256);
-
-    for (int y = 0; y < height; y++) {
-      for (int x = 0; x < widthBytes; x++) {
-        int byte = 0;
-        for (int k = 0; k < 8; k++) {
-          int pixelX = x * 8 + k;
-          if (pixelX < width) {
-            final pixel = src.getPixel(pixelX, y);
-
-            // 1. Check Transparency (Ignore background)
-            if (pixel.a == 0) continue;
-
-            // 2. Check Brightness (Dark pixels = 1, Light pixels = 0)
-            double brightness = img.getLuminance(pixel).toDouble();
-            if (brightness <= 1.0) brightness *= 255;
-
-            if (brightness < 128) {
-              byte |= (1 << (7 - k));
-            }
-          }
-        }
-        data.add(byte);
-      }
-    }
-    return data;
   }
 }
