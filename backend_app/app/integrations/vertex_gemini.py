@@ -15,13 +15,16 @@ from app.retrieval.vertex import load_vertex_authentication
 
 
 def create_vertex_gemini_client(settings: Settings) -> Client:
-    """Create a v1 Vertex AI Gemini client using server-only credentials."""
+    """Create a v1 Vertex AI Gemini client using server-only credentials.
+    
+    Uses 'global' location for Gemini 3.x models on Agent Platform.
+    """
 
     auth = load_vertex_authentication(settings)
     return Client(
         vertexai=True,
         project=auth.project_id,
-        location=settings.google_cloud_location,
+        location="global",  # Gemini 3.x models are served on global endpoint
         credentials=auth.credentials,
         http_options=HttpOptions(api_version="v1"),
     )

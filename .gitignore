@@ -100,6 +100,8 @@ frontend_app/coverage/
 .env.local
 .env.*.local
 *.env
+backend_app/.env
+backend_app/.env.local
 
 # API keys and secrets
 *secret*
@@ -113,6 +115,16 @@ frontend_app/coverage/
 *credentials*.json
 project-*.json
 backend_app/project-*.json
+*service-account*.json
+vyamit-service-account.json
+backend_app/vyamit-service-account.json
+
+# LiveKit credentials (included in .env, but extra safety)
+livekit-credentials.json
+
+# Database credentials (included in .env, but extra safety)
+database-credentials.json
+postgres-credentials.json
 
 
 # ===================== IDE & EDITORS ======================

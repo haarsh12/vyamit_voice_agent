@@ -18,7 +18,7 @@ def create_stt(settings: Settings) -> google.STT:
         languages=settings.stt_languages,
         model=settings.google_stt_model,
         project=settings.google_cloud_project,
-        location=settings.google_cloud_location,
+        location="global",  # STT v1 latest_long requires global endpoint
         credentials_file=str(settings.google_credentials_path),
         spoken_punctuation=True,
         keywords=keywords,
@@ -33,7 +33,7 @@ def create_llm(settings: Settings) -> google.LLM:
         model=settings.vertex_gemini_model,
         vertexai=True,
         project=authentication.project_id,
-        location=settings.google_cloud_location,
+        location="global",  # Gemini 3.x models only available on global endpoint
         credentials=authentication.credentials,
         temperature=0.3,  # Slightly higher for better function call generation
         http_options=HttpOptions(api_version="v1"),

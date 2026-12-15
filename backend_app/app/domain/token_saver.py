@@ -253,9 +253,10 @@ def _model_response(settings: Settings, prompt: str) -> dict[str, object]:
     from google.genai import Client
     from google.genai.types import GenerateContentConfig
 
-    configured_model = settings.vertex_gemini_model.strip() or "gemini-2.5-flash"
+    # Use Gemini 3.x models (latest generation)
+    configured_model = settings.vertex_gemini_model.strip() or "gemini-3.8-flash"
     candidate_models = [configured_model]
-    for alt in ["gemini-2.5-flash", "gemini-1.5-flash-002", "gemini-flash-latest", "gemini-2.0-flash"]:
+    for alt in ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]:
         if alt not in candidate_models:
             candidate_models.append(alt)
 
