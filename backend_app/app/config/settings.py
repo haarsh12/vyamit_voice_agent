@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     google_application_credentials: str | None = None
     google_cloud_project: str = ""
     google_cloud_location: str = "global"
+    google_api_key: SecretStr | None = None  # Free Gemini API key (alternative to Vertex AI)
     # `latest_long` is supported by the installed Google STT integration and
     # supports streaming recognition. Newer Chirp model identifiers vary by
     # Google Speech API generation and must not be used without an upgrade.

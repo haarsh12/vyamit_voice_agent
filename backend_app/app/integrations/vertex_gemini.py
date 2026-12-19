@@ -15,16 +15,30 @@ from app.retrieval.vertex import load_vertex_authentication
 
 
 def create_vertex_gemini_client(settings: Settings) -> Client:
-    """Create a v1 Vertex AI Gemini client using server-only credentials.
+    """Create a Gemini client - tries Vertex AI first, falls back to free API.
     
-    Uses 'global' location for Gemini 3.x models on Agent Platform.
+    Priority:
+    1. Vertex AI with service account (if configured)
+    2. Free Gemini API key (if set in GOOGLE_API_KEY)
     """
 
-    auth = load_vertex_authentication(settings)
-    return Client(
-        vertexai=True,
-        project=auth.project_id,
-        location="global",  # Gemini 3.x models are served on global endpoint
-        credentials=auth.credentials,
-        http_options=HttpOptions(api_version="v1"),
-    )
+    # Try Vertex AI first
+    if settings.google_application_credentials and settings.google_cloud_project:
+        try:
+            auth = load_vertex_authentication(settings)
+            return Client(
+                vertexai=True,
+                project=auth.project_id,
+                location="global",  # Gemini 3.x models on global endpoint
+                credentials=auth.credentials,
+                http_options=HttpOptions(api_version="v1"),
+            )
+        except Exception:
+            pass  # Fall through to API key
+    
+    # Fallback to free Gemini API
+    if settings.google_api_key:
+        return Client(api_key=settings.google_api_key.get_secret_value())
+    
+    # Last resort: try with environment variable
+    return Client()  # Will use GOOGLE_API_KEY from environment
