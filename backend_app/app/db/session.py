@@ -72,8 +72,10 @@ def get_engine() -> AsyncEngine | None:
         # Echo SQL for debugging (disable in production)
         "echo": False,
         
-        # Echo pool events (useful for monitoring)
-        "echo_pool": "debug" if settings.app_env == "development" else False,
+        # Pool checkout/return messages are extremely noisy on mobile screens
+        # that refresh inventory and GST together. Keep them off by default so
+        # actual API and voice failures remain visible in the local console.
+        "echo_pool": False,
     }
     
     return create_async_engine(database_url, **pool_config)
