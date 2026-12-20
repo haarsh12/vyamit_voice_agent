@@ -138,8 +138,14 @@ async def vyamit_voice_agent(ctx: JobContext) -> None:
     perf_timer.start_stage("parallel_provider_creation")
     
     logger.info(f"🔧 [{room_name}] Creating STT, LLM, TTS providers in parallel...")
+    async def publish_llm_fallback(response: str) -> None:
+        """Keep the caller informed even if cloud TTS is unavailable too."""
+        await _publish_ui_event(ctx, "agent_transcript", text=response, fallback=True)
+
     stt_task = asyncio.create_task(asyncio.to_thread(create_stt, settings))
-    llm_task = asyncio.create_task(asyncio.to_thread(create_llm, settings))
+    llm_task = asyncio.create_task(
+        asyncio.to_thread(create_llm, settings, on_fallback_response=publish_llm_fallback)
+    )
     tts_task = asyncio.create_task(asyncio.to_thread(create_tts, settings))
     verify_task = asyncio.create_task(verify_session())
     

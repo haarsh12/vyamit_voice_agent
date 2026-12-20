@@ -6,14 +6,15 @@ import 'package:provider/provider.dart';
 import '../core/theme.dart';
 import '../models/shop_details.dart';
 import '../providers/bill_provider.dart';
+import '../providers/inventory_provider.dart';
 import '../services/livekit_voice_service.dart';
 import '../services/printer_service.dart';
 import '../features/gst/gst_invoice_preview_screen.dart';
 import '../features/gst/models/gst_invoice_draft.dart';
 import '../features/gst/providers/gst_provider.dart';
 import '../features/voice/models/voice_mode.dart';
-import '../features/voice/services/long_bill_service.dart';
 import '../features/voice/services/long_bill_speech_service.dart';
+import '../features/voice/services/offline_bill_draft_service.dart';
 import '../features/voice/services/token_saver_voice_service.dart';
 import 'bill_share_modal.dart';
 import '../services/api_client.dart';
@@ -44,7 +45,8 @@ class _LiveKitVoiceAssistantScreenState
     extends State<LiveKitVoiceAssistantScreen> {
   final LiveKitVoiceService _voice = LiveKitVoiceService();
   final PageController _voiceModeController = PageController();
-  final LongBillService _longBillService = LongBillService();
+  final OfflineBillDraftService _offlineBillDraftService =
+      const OfflineBillDraftService();
   final FlutterTts _longBillTts = FlutterTts();
   StreamSubscription<VoiceUiEvent>? _events;
   late final LongBillSpeechService _longBillSpeech;
@@ -59,6 +61,7 @@ class _LiveKitVoiceAssistantScreenState
   String _agentResponse = "Tap to Start";
   double _audioLevel = 0.0;
   Timer? _audioLevelTimer;
+  Timer? _fallbackSpeechTimer;
   double _startupTimeMs = 0.0;
 
   // The mode selector controls only the upper section.  Billing and the shop
@@ -66,7 +69,7 @@ class _LiveKitVoiceAssistantScreenState
   int _voiceModeIndex = 0;
   bool _isLongBillSubmitting = false;
   String _longBillTranscript = '';
-  String _longBillStatus = 'Tap to start a Long Bill recording';
+  String _longBillStatus = 'Tap to start an Offline Bill recording';
   double _longBillAudioLevel = 0.0;
   TokenSaverSessionState _tokenSaverState = TokenSaverSessionState.idle;
   String _tokenSaverTranscript = '';
@@ -132,6 +135,17 @@ class _LiveKitVoiceAssistantScreenState
         }
       },
     );
+    // Offline Bill reads only this locally cached catalogue. Start loading it
+    // as soon as the voice workspace opens so a previously synced catalogue is
+    // ready even when the device currently has no connection.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        context
+            .read<InventoryProvider>()
+            .loadForShopCategory(widget.shopDetails.shopCategory),
+      );
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         await context.read<GstProvider>().loadConfiguration();
@@ -143,6 +157,7 @@ class _LiveKitVoiceAssistantScreenState
   void dispose() {
     _events?.cancel();
     _audioLevelTimer?.cancel();
+    _fallbackSpeechTimer?.cancel();
     _voiceModeController.dispose();
     unawaited(_longBillTts.stop());
     unawaited(_longBillSpeech.dispose());
@@ -194,7 +209,12 @@ class _LiveKitVoiceAssistantScreenState
   }
 
   Future<void> _stopContinuousSession() async {
-    await _voice.disconnect();
+    try {
+      await _voice.disconnect();
+    } catch (_) {
+      // Disconnect is best-effort: the UI must remain usable if Android has
+      // already torn down WebRTC after a network or audio-route change.
+    }
     _audioLevelTimer?.cancel();
     if (!mounted) return;
 
@@ -234,7 +254,7 @@ class _LiveKitVoiceAssistantScreenState
         (_isSessionActive || _voice.isConnecting)) {
       unawaited(_stopContinuousSession());
     }
-    if (previousMode == VoiceMode.longBill && _longBillSpeech.isRecording) {
+    if (previousMode == VoiceMode.offlineBill && _longBillSpeech.isRecording) {
       unawaited(_pauseLongBillForModeChange());
     }
     if (previousMode == VoiceMode.tokenSaver && _tokenSaverVoice.isActive) {
@@ -262,7 +282,7 @@ class _LiveKitVoiceAssistantScreenState
     setState(() {
       _longBillStatus = _longBillTranscript.trim().isEmpty
           ? 'Recording stopped'
-          : 'Recording paused. Return to Long Bill to create the draft.';
+          : 'Recording paused. Return to Offline Bill to create the draft.';
     });
   }
 
@@ -308,40 +328,45 @@ class _LiveKitVoiceAssistantScreenState
   Future<void> _submitLongBillTranscript(String transcript) async {
     setState(() {
       _isLongBillSubmitting = true;
-      _longBillStatus = 'Creating a secure bill draft…';
+      _longBillStatus = 'Matching items with offline inventory…';
     });
     try {
-      final response = await _longBillService.createDraft(transcript);
+      final result = _offlineBillDraftService.createDraft(
+        transcript: transcript,
+        inventory: context.read<InventoryProvider>().items,
+      );
       if (!mounted) return;
-      final message =
-          response['message']?.toString() ?? 'Long Bill review is ready.';
-      final draft = response['draft'];
-      final status = response['status']?.toString();
-      final unresolvedSegments = response['unresolved_segments'];
-      if (status == 'draft' && draft is Map) {
+      if (result.items.isNotEmpty) {
         _applyBillDraftPayload(
-          Map<String, dynamic>.from(draft),
+          {
+            'draft_id': 'offline-${DateTime.now().microsecondsSinceEpoch}',
+            'state': {
+              'items': result.items,
+              'payment_method': 'cash',
+            },
+          },
           replaceExistingBill: true,
         );
         setState(() {
           _isManualLiveBillOpen = true;
-          _longBillStatus = message;
+          _longBillStatus = result.message;
         });
-        // Long Bill TTS speaks ONLY when an item price is missing / unresolved.
-        if (unresolvedSegments is List && unresolvedSegments.isNotEmpty) {
-          unawaited(_speakLongBillResponse(message));
+        // Confirm successful matching visually; speak only if owner needs to
+        // review an unmatched item.
+        if (result.unresolved.isNotEmpty) {
+          unawaited(_speakLongBillResponse(result.message));
         }
       } else {
-        setState(() => _longBillStatus = message);
-        if (message.isNotEmpty) {
-          unawaited(_speakLongBillResponse(message));
+        setState(() => _longBillStatus = result.message);
+        if (result.message.isNotEmpty) {
+          unawaited(_speakLongBillResponse(result.message));
         }
       }
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _longBillStatus =
-            'Could not create the draft. Check your connection and try again.';
+            'Could not prepare the offline draft. Please review your cached inventory and try again.';
       });
     } finally {
       if (mounted) setState(() => _isLongBillSubmitting = false);
@@ -476,6 +501,18 @@ class _LiveKitVoiceAssistantScreenState
           setState(() {
             _agentResponse = text;
           });
+          // The server sends this marker only when Gemini generation was
+          // rejected.  Prefer LiveKit's normal audio if it arrives, but use
+          // the installed device voice after a short grace period so users
+          // still hear an answer when the cloud TTS has the same restriction.
+          if (event.payload['fallback'] == true) {
+            _fallbackSpeechTimer?.cancel();
+            _fallbackSpeechTimer = Timer(const Duration(seconds: 3), () {
+              if (mounted) unawaited(_speakLongBillResponse(text));
+            });
+          } else {
+            _fallbackSpeechTimer?.cancel();
+          }
         }
         break;
 
@@ -508,7 +545,6 @@ class _LiveKitVoiceAssistantScreenState
         break;
 
       case 'tool_executing':
-        final toolName = event.payload['tool']?.toString() ?? 'tool';
         setState(() {
           _sessionState = "TOOL_EXECUTING";
           _stateLabel = "Executing";
@@ -1322,53 +1358,6 @@ class _LiveKitVoiceAssistantScreenState
     );
   }
 
-  Widget _buildUnavailableModePanel(VoiceMode mode) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          Text(mode.title,
-              style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey)),
-          Container(
-            width: 112,
-            height: 112,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.grey.shade200,
-              border: Border.all(color: Colors.grey.shade300),
-            ),
-            child: const Icon(Icons.mic_none_rounded,
-                color: Colors.grey, size: 46),
-          ),
-          Column(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                    color: Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(99)),
-                child: const Text('UNDER DEVELOPMENT',
-                    style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey)),
-              ),
-              const SizedBox(height: 7),
-              Text(mode.description,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildLongBillModePanel() {
     final recording = _longBillSpeech.isRecording;
     final active = recording || _isLongBillSubmitting;
@@ -1380,10 +1369,10 @@ class _LiveKitVoiceAssistantScreenState
         children: [
           const Column(
             children: [
-              Text('Long Bill',
+              Text('Offline Bill',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               SizedBox(height: 2),
-              Text('Speak the full bill, then stop to review it',
+              Text('On-device STT • cached inventory • no internet needed',
                   style: TextStyle(fontSize: 12, color: Colors.grey)),
             ],
           ),
@@ -1511,8 +1500,6 @@ class _LiveKitVoiceAssistantScreenState
                                 children: [
                                   _buildLiveKitModePanel(),
                                   _buildTokenSaverModePanel(),
-                                  _buildUnavailableModePanel(
-                                      VoiceMode.offlineAgent),
                                   _buildLongBillModePanel(),
                                 ],
                               ),

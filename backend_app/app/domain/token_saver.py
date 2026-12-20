@@ -42,6 +42,10 @@ _TICKET_TTL = timedelta(minutes=1)
 _MAX_ITEMS = 20
 
 
+class ModelGenerationUnavailableError(RuntimeError):
+    """The configured Gemini account cannot currently generate a response."""
+
+
 def issue_token_saver_ticket(user_id: int, settings: Settings | None = None) -> TokenSaverTicketResponse:
     """Create a narrowly scoped, short-lived WebSocket credential."""
 
@@ -254,9 +258,9 @@ def _model_response(settings: Settings, prompt: str) -> dict[str, object]:
     from google.genai.types import GenerateContentConfig
 
     # Use Gemini 3.x models (latest generation)
-    configured_model = settings.vertex_gemini_model.strip() or "gemini-3.8-flash"
+    configured_model = settings.vertex_gemini_model.strip() or "gemini-3.1-flash-lite"
     candidate_models = [configured_model]
-    for alt in ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]:
+    for alt in ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]:
         if alt not in candidate_models:
             candidate_models.append(alt)
 
@@ -295,6 +299,16 @@ def _model_response(settings: Settings, prompt: str) -> dict[str, object]:
                 except Exception as exc:
                     last_exc = exc
                     exc_str = str(exc)
+                    # Billing/region eligibility cannot be fixed by trying a
+                    # different Gemini model.  Fail immediately so the
+                    # deterministic tenant-catalogue fallback can answer.
+                    if "403" in exc_str and (
+                        "PERMISSION_DENIED" in exc_str
+                        or "eligible paid billing account" in exc_str
+                    ):
+                        raise ModelGenerationUnavailableError(
+                            "Gemini generation is unavailable for this project."
+                        ) from exc
                     if "429" in exc_str or "RESOURCE_EXHAUSTED" in exc_str or "Quota" in exc_str or "Too Many Requests" in exc_str:
                         time.sleep(0.5 * (attempt + 1))
                         continue
@@ -303,6 +317,75 @@ def _model_response(settings: Settings, prompt: str) -> dict[str, object]:
     if last_exc:
         raise last_exc
     raise RuntimeError("All Gemini model generation attempts failed")
+
+
+def _local_catalogue_response(transcript: str, catalog: list[object]) -> dict[str, object]:
+    """Safely handle common requests while cloud generation is unavailable.
+
+    The fallback reads only the tenant's catalogue.  It never invents an item,
+    price, customer, or financial change.
+    """
+
+    normalized = transcript.casefold()
+    if any(word in normalized for word in ("dukaan", "shop", "owner", "malik", "address", "pata")):
+        return {"type": "QUERY", "query_type": "SHOP_PROFILE", "message": "Dukaan ki jankari de rahi hoon."}
+    if any(word in normalized for word in ("sale", "sales", "revenue", "kamai", "bikri", "aaj ki")):
+        return {
+            "type": "QUERY",
+            "query_type": "SALES_SUMMARY",
+            "query_param": "1" if "aaj" in normalized or "today" in normalized else "30",
+            "message": "Sales summary de rahi hoon.",
+        }
+
+    matched_name = ""
+    for item in catalog:
+        for name in getattr(item, "names", []):
+            clean_name = str(name).strip()
+            if clean_name and re.search(rf"(?<!\w){re.escape(clean_name)}(?!\w)", transcript, re.IGNORECASE):
+                if len(clean_name) > len(matched_name):
+                    matched_name = clean_name
+
+    if any(word in normalized for word in ("rate", "price", "daam", "kitne", "kitna", "hai kya", "stock")):
+        return {
+            "type": "QUERY",
+            "query_type": "INVENTORY_SEARCH",
+            "query_param": matched_name or transcript,
+            "message": "Inventory check kar rahi hoon.",
+        }
+
+    # Reuse the existing deterministic quantity and alias matcher so a spoken
+    # bill is priced exclusively from the owner's catalogue.
+    if matched_name:
+        from app.domain.long_bill import _find_catalog_mentions, _quantity_for_mention, printable_catalog_name
+
+        mentions = _find_catalog_mentions(transcript, catalog)  # type: ignore[arg-type]
+        items: list[dict[str, object]] = []
+        for index, mention in enumerate(mentions):
+            item_name = printable_catalog_name(mention.item)
+            if item_name is None:
+                continue
+            next_start = mentions[index + 1].start if index + 1 < len(mentions) else len(transcript)
+            items.append(
+                {
+                    "name": item_name,
+                    "quantity": _quantity_for_mention(transcript, mention, next_start),
+                    "unit": mention.item.unit or "unit",
+                    "price": str(mention.item.price),
+                }
+            )
+        if items:
+            return {
+                "type": "BILL",
+                "items": items,
+                "payment_method": "cash",
+                "message": "Aapka bill ban gaya hai.",
+            }
+
+    return {
+        "type": "QUERY",
+        "query_type": "GENERAL",
+        "message": "AI service abhi unavailable hai. Offline Bill mode use karein.",
+    }
 
 
 def _positive_decimal(value: object) -> Decimal | None:
@@ -326,6 +409,12 @@ def _safe_customer_name(value: object) -> str | None:
 
 
 class TokenSaverService:
+    def __init__(self) -> None:
+        # A provider-level billing/region rejection applies to every request in
+        # this worker.  Remember it so each spoken turn stays fast instead of
+        # spending seconds on a request Google will reject again.
+        self._cloud_generation_unavailable = False
+
     async def process(
         self,
         session: AsyncSession,
@@ -345,20 +434,27 @@ class TokenSaverService:
 
         import asyncio
 
-        try:
-            model_output = await asyncio.wait_for(
-                asyncio.to_thread(
-                    _model_response,
-                    settings,
-                    _prompt_for(transcript, tenant.shop_category, catalog or [], shop_name, owner_name, address),
-                ),
-                timeout=25,
-            )
-        except TimeoutError:
-            return TokenSaverProcessResponse(type="ERROR", message="Kripya phir se koshish karein.")
-        except Exception as exc:
-            logger.exception("TokenSaverService process failed: %s", exc)
-            return TokenSaverProcessResponse(type="ERROR", message="Kripya phir se koshish karein.")
+        if self._cloud_generation_unavailable or not settings.token_saver_cloud_llm_enabled:
+            model_output = _local_catalogue_response(transcript, catalog or [])
+        else:
+            try:
+                model_output = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        _model_response,
+                        settings,
+                        _prompt_for(transcript, tenant.shop_category, catalog or [], shop_name, owner_name, address),
+                    ),
+                    timeout=25,
+                )
+            except TimeoutError:
+                return TokenSaverProcessResponse(type="ERROR", message="Kripya phir se koshish karein.")
+            except ModelGenerationUnavailableError:
+                self._cloud_generation_unavailable = True
+                logger.warning("Token Saver switched to the fast local catalogue fallback.")
+                model_output = _local_catalogue_response(transcript, catalog or [])
+            except Exception as exc:
+                logger.exception("TokenSaverService process failed: %s", exc)
+                return TokenSaverProcessResponse(type="ERROR", message="Kripya phir se koshish karein.")
 
         response_type = str(model_output.get("type", "ERROR")).upper()
         message = str(model_output.get("message") or "").strip()

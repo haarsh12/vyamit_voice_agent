@@ -32,7 +32,6 @@ class LongBillSpeechService {
   String _committedTranscript = '';
   String _currentHypothesis = '';
   String? _localeId;
-  bool _preferOnDeviceRecognition = true;
 
   bool get isRecording => _isRecording;
   String get transcript => _composeTranscript();
@@ -93,14 +92,15 @@ class LongBillSpeechService {
       await _speech.listen(
         onResult: _handleResult,
         onSoundLevelChange: _handleSoundLevel,
-        localeId: _localeId,
         listenOptions: stt.SpeechListenOptions(
           listenMode: stt.ListenMode.dictation,
+          localeId: _localeId,
           partialResults: true,
           cancelOnError: false,
-          // Prefer offline recognition, but keep the manual recording usable
-          // on phones that do not have an offline language pack installed.
-          onDevice: _preferOnDeviceRecognition,
+          // Offline Bill must never silently fall back to a cloud recognizer.
+          // The shop owner can install Hindi/English/Marathi speech data in
+          // Android settings before using this mode.
+          onDevice: true,
           listenFor: const Duration(minutes: 5),
           pauseFor: const Duration(seconds: 12),
         ),
@@ -163,16 +163,10 @@ class LongBillSpeechService {
   void _handleError(dynamic error) {
     if (!_isRecording || _manualStop) return;
     final permanent = error?.permanent == true;
-    if (permanent && _preferOnDeviceRecognition) {
-      _preferOnDeviceRecognition = false;
-      _scheduleRestart(
-          'Offline speech is unavailable. Using the device recognizer…');
-      return;
-    }
     if (permanent) {
       _isRecording = false;
       onStatusChanged(
-          'Speech recognition stopped. Check the on-device language setting.');
+          'Offline speech is unavailable. Install an on-device Hindi, Marathi, or English language in Android settings.');
       return;
     }
     _scheduleRestart('Listening…');

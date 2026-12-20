@@ -6,6 +6,8 @@ import 'auth_token_store.dart';
 
 class ApiClient {
   static String get baseUrl => ApiConfig.baseUrl;
+  static final http.Client _http = http.Client();
+  static const Duration _requestTimeout = Duration(seconds: 12);
   final AuthTokenStore _tokenStore = AuthTokenStore();
 
   Future<dynamic> post(
@@ -18,15 +20,17 @@ class ApiClient {
     final token = await _tokenStore.read();
 
     try {
-      final response = await http.post(
-        url,
-        headers: {
-          "Content-Type": "application/json",
-          if (token != null) "Authorization": "Bearer $token",
-          ...extraHeaders,
-        },
-        body: jsonEncode(data),
-      );
+      final response = await _http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              if (token != null) "Authorization": "Bearer $token",
+              ...extraHeaders,
+            },
+            body: jsonEncode(data),
+          )
+          .timeout(_requestTimeout);
 
       return _handleResponse(response);
     } catch (e) {
@@ -39,13 +43,13 @@ class ApiClient {
     final token = await _tokenStore.read();
 
     try {
-      final response = await http.get(
+      final response = await _http.get(
         url,
         headers: {
           "Content-Type": "application/json",
           if (token != null) "Authorization": "Bearer $token",
         },
-      );
+      ).timeout(_requestTimeout);
 
       return _handleResponse(response);
     } catch (e) {
@@ -59,14 +63,16 @@ class ApiClient {
     final token = await _tokenStore.read();
 
     try {
-      final response = await http.put(
-        url,
-        headers: {
-          "Content-Type": "application/json",
-          if (token != null) "Authorization": "Bearer $token",
-        },
-        body: jsonEncode(data),
-      );
+      final response = await _http
+          .put(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              if (token != null) "Authorization": "Bearer $token",
+            },
+            body: jsonEncode(data),
+          )
+          .timeout(_requestTimeout);
 
       return _handleResponse(response);
     } catch (e) {
@@ -80,13 +86,13 @@ class ApiClient {
     final token = await _tokenStore.read();
 
     try {
-      final response = await http.delete(
+      final response = await _http.delete(
         url,
         headers: {
           "Content-Type": "application/json",
           if (token != null) "Authorization": "Bearer $token",
         },
-      );
+      ).timeout(_requestTimeout);
 
       return _handleResponse(response);
     } catch (e) {

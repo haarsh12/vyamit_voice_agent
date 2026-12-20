@@ -15,7 +15,10 @@ Small shop owners spend hours on manual billing and inventory tracking. Many are
 1. **Voice-First**: Bill customers by just talking (no typing)
 2. **Multilingual**: Works in Hindi and English (Hinglish)
 3. **Context-Aware**: Understands "add 2 more" without repeating product name
-4. **Offline-Capable**: Core features work without internet (planned)
+4. **Offline-Capable**: Offline Bill uses device STT plus the last synced
+   inventory cache to create a reviewable bill without sending audio or a
+   transcript to the server. The user must connect once to sync inventory and
+   prices before relying on this mode.
 5. **Print-Ready**: Direct Bluetooth thermal printer support
 
 ---

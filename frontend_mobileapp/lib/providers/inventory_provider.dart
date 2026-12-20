@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/item.dart';
 import '../services/inventory_service.dart';
 import '../services/cache_service.dart';
@@ -14,6 +15,7 @@ class InventoryProvider with ChangeNotifier {
 
   // Product groups for the currently active shop category.
   String _shopCategory = kDefaultShopCategory;
+  String _ownerCacheId = 'anonymous';
   List<String> _categories = List.from(
     CategoryExperience.forCategory(kDefaultShopCategory).inventoryGroups,
   );
@@ -28,10 +30,24 @@ class InventoryProvider with ChangeNotifier {
   String get selectedCategory => _selectedCategory;
   String get shopCategory => _shopCategory;
 
-  String _cacheKey(String category) => 'inventory_${canonicalShopCategory(category)}';
+  String _cacheKey(String category) =>
+      'inventory_${_ownerCacheId}_${canonicalShopCategory(category)}';
+
+  Future<void> _loadOwnerCacheId() async {
+    final preferences = await SharedPreferences.getInstance();
+    final userData = preferences.getString('user_data');
+    if (userData == null || userData.isEmpty) {
+      _ownerCacheId = 'anonymous';
+      return;
+    }
+    final userId =
+        RegExp(r'"user_id"\s*:\s*(\d+)').firstMatch(userData)?.group(1);
+    _ownerCacheId = userId == null ? 'anonymous' : 'user_$userId';
+  }
 
   /// Load cached items immediately, then reload/revalidate in background.
   Future<void> loadForShopCategory(String category) async {
+    await _loadOwnerCacheId();
     final canonicalCategory = canonicalShopCategory(category);
     final categoryChanged = _shopCategory != canonicalCategory;
     if (categoryChanged) {
@@ -43,7 +59,8 @@ class InventoryProvider with ChangeNotifier {
     }
 
     // 1. Instant Cache Load
-    final cachedData = await _cacheService.getData(_cacheKey(canonicalCategory));
+    final cachedData =
+        await _cacheService.getData(_cacheKey(canonicalCategory));
     if (cachedData is List && cachedData.isNotEmpty) {
       try {
         final cachedItems = cachedData

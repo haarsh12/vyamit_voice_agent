@@ -10,7 +10,7 @@ class ApiConfig {
   //     'https://manthan4yuva-hackathon.onrender.com';
 
   // DEVELOPMENT URL (uncomment to use local development server)
-  static const String _productionUrl = 'http://192.168.27.207:8000';
+  static const String _productionUrl = 'http://192.168.153.207:8000';
 
   static const String _configuredUrl = String.fromEnvironment(
     'API_BASE_URL',

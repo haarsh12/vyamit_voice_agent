@@ -14,6 +14,10 @@ previous_websocket_frontend_pipeline/
 previous_webscoket_frontend_pipeline/
 previous_websocket_backend_pipeline/
 
+# OvIE offline folder
+OvIE offline/
+ovie_offline/
+
 # ===================== PYTHON BACKEND =====================
 
 # Virtual environment

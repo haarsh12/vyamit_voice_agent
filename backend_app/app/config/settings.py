@@ -49,7 +49,17 @@ class Settings(BaseSettings):
     google_stt_model: str = "latest_long"
     google_stt_languages: str = "hi-IN,mr-IN,en-IN"
     google_keyterms: str = "Vyamit,व्यामित,नमस्ते,धन्यवाद,मराठी"
-    vertex_gemini_model: str = ""
+    # Keep the default on the model tier verified for this project. Deployments
+    # may override it, but unsupported preview tiers fail after STT completes
+    # and leave a LiveKit caller waiting without a spoken reply.
+    vertex_gemini_model: str = "gemini-3.1-flash-lite"
+    # Keep the demo voice agent responsive when the Vertex project cannot
+    # generate. Enable only after billing/region eligibility is verified.
+    livekit_cloud_llm_enabled: bool = False
+    # Token Saver must remain usable for billing when Vertex generation is
+    # unavailable. Enable only after this project's billing/region eligibility
+    # has been verified, because a provider rejection delays every voice turn.
+    token_saver_cloud_llm_enabled: bool = False
     vertex_embedding_model: str = "text-embedding-004"
     vertex_embedding_dimension: int = Field(default=768, ge=1, le=4096)
 

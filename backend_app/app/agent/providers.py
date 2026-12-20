@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from google.genai.types import HttpOptions
+from livekit.agents import llm
 from livekit.plugins import google
 
+from app.agent.fallback_llm import FallbackResponseCallback, LocalAvailabilityLLM
 from app.config.settings import Settings
 from app.retrieval.vertex import load_vertex_authentication
 
@@ -25,11 +27,21 @@ def create_stt(settings: Settings) -> google.STT:
     )
 
 
-def create_llm(settings: Settings) -> google.LLM:
-    """Create Gemini LLM optimized for ultra-low latency voice responses."""
+def create_llm(
+    settings: Settings,
+    *,
+    on_fallback_response: FallbackResponseCallback | None = None,
+) -> llm.FallbackAdapter:
+    """Create Gemini with a local status response if Google rejects generation."""
+
+    if not settings.livekit_cloud_llm_enabled:
+        return llm.FallbackAdapter(
+            llm=[LocalAvailabilityLLM(on_response=on_fallback_response)],
+            max_retry_per_llm=0,
+        )
     
     authentication = load_vertex_authentication(settings)
-    return google.LLM(
+    primary_llm = google.LLM(
         model=settings.vertex_gemini_model,
         vertexai=True,
         project=authentication.project_id,
@@ -41,6 +53,14 @@ def create_llm(settings: Settings) -> google.LLM:
         max_output_tokens=512,  # Increased for complex function calls
         top_p=0.95,
         top_k=40,
+    )
+    # Gemini may be configured while the underlying Google project is still
+    # ineligible for generation. Switch immediately after a non-retryable
+    # provider error so a caller is never left silently in "Listening".
+    return llm.FallbackAdapter(
+        llm=[primary_llm, LocalAvailabilityLLM(on_response=on_fallback_response)],
+        attempt_timeout=5.0,
+        max_retry_per_llm=0,
     )
 
 

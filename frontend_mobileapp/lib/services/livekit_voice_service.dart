@@ -31,6 +31,7 @@ class LiveKitVoiceService {
   EventsListener<RoomEvent>? _listener;
   bool _initialised = false;
   bool _connecting = false;
+  Future<void>? _disconnecting;
 
   LiveKitVoiceService({ApiClient? api}) : _api = api ?? ApiClient();
 
@@ -94,15 +95,45 @@ class LiveKitVoiceService {
     await participant.setMicrophoneEnabled(enabled);
   }
 
-  Future<void> disconnect() async {
+  Future<void> disconnect() {
+    final ongoing = _disconnecting;
+    if (ongoing != null) return ongoing;
+
+    late final Future<void> operation;
+    operation = _disconnectInternal().whenComplete(() {
+      if (identical(_disconnecting, operation)) {
+        _disconnecting = null;
+      }
+    });
+    _disconnecting = operation;
+    return operation;
+  }
+
+  Future<void> _disconnectInternal() async {
     final listener = _listener;
     final room = _room;
     _listener = null;
     _room = null;
-    if (listener != null) await listener.dispose();
+    if (listener != null) {
+      try {
+        await listener.dispose();
+      } catch (error) {
+        debugPrint('LIVEKIT: listener cleanup failed: $error');
+      }
+    }
     if (room != null) {
-      await room.disconnect();
-      await room.dispose();
+      try {
+        // Android WebRTC can already have closed its transport. Treat a
+        // disconnect timeout as completed cleanup, never as a UI crash.
+        await room.disconnect().timeout(const Duration(seconds: 3));
+      } catch (error) {
+        debugPrint('LIVEKIT: disconnect completed with transport error: $error');
+      }
+      try {
+        await room.dispose();
+      } catch (error) {
+        debugPrint('LIVEKIT: room cleanup failed: $error');
+      }
     }
   }
 

@@ -2,24 +2,22 @@
 enum VoiceMode {
   voiceAgent,
   tokenSaver,
-  offlineAgent,
-  longBill,
+  offlineBill,
 }
 
 extension VoiceModeDetails on VoiceMode {
   String get title => switch (this) {
         VoiceMode.voiceAgent => 'Voice Agent',
         VoiceMode.tokenSaver => 'Token Saver',
-        VoiceMode.offlineAgent => 'Offline Agent',
-        VoiceMode.longBill => 'Long Bill',
+        VoiceMode.offlineBill => 'Offline Bill',
       };
 
   String get description => switch (this) {
         VoiceMode.voiceAgent => 'LiveKit realtime voice assistant',
         VoiceMode.tokenSaver => 'Offline STT + WebSocket TTS pipeline',
-        VoiceMode.offlineAgent => 'Offline voice assistant',
-        VoiceMode.longBill => 'Record a complete bill, then review the draft',
+        VoiceMode.offlineBill =>
+          'Record a complete bill using local speech and cached inventory',
       };
 
-  bool get isAvailable => this != VoiceMode.offlineAgent;
+  bool get isAvailable => true;
 }

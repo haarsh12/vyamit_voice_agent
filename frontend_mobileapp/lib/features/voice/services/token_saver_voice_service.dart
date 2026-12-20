@@ -74,10 +74,14 @@ class TokenSaverVoiceService {
   DateTime? _lastDispatchedAt;
   String? _activeRequestId;
   int _requestSequence = 0;
+  int _socketGeneration = 0;
   String? _localeId;
+  // The custom AEC capture path emits rapid stop/start callbacks on several
+  // Android devices. Token Saver prioritises a stable conversation loop; the
+  // dedicated Offline Bill mode remains the on-device-only recorder.
   bool _usesNativeAec = false;
-  bool _nativeAecUnavailable = false;
-  bool _preferOnDeviceRecognition = true;
+  bool _nativeAecUnavailable = true;
+  bool _preferOnDeviceRecognition = false;
 
   bool get isActive => _isActive;
   bool get isListening => _speech.isListening;
@@ -135,12 +139,7 @@ class TokenSaverVoiceService {
     await _aecCapture.stop();
     _usesNativeAec = false;
     await _tts.stop();
-    final subscription = _socketSubscription;
-    final channel = _channel;
-    _socketSubscription = null;
-    _channel = null;
-    await subscription?.cancel();
-    await channel?.sink.close();
+    await _closeSocket();
     _setState(TokenSaverSessionState.idle, TokenSaverSessionState.idle.label);
   }
 
@@ -150,7 +149,13 @@ class TokenSaverVoiceService {
   }
 
   Future<void> _openSocket() async {
+    // A reconnect, mode switch, or Flutter hot restart can otherwise leave a
+    // prior stream callback alive and open two recognizers at once.
+    await _closeSocket();
+    _reconnectTimer?.cancel();
+    final generation = ++_socketGeneration;
     final ticketResponse = await _api.post('/voice/token-saver/ticket', {});
+    if (!_isActive || generation != _socketGeneration) return;
     if (ticketResponse is! Map || ticketResponse['ticket'] is! String) {
       throw StateError('Token Saver did not receive a connection ticket.');
     }
@@ -162,13 +167,32 @@ class TokenSaverVoiceService {
       // application protocol, never echoes this ticket.
       protocols: ['vyamit-token-saver', ticketResponse['ticket'].toString()],
     );
+    if (!_isActive || generation != _socketGeneration) {
+      await channel.sink.close();
+      return;
+    }
     _channel = channel;
     _socketSubscription = channel.stream.listen(
-      _handleSocketMessage,
-      onError: (_) => _handleSocketClosed(),
-      onDone: _handleSocketClosed,
+      (rawMessage) {
+        if (generation == _socketGeneration) {
+          _handleSocketMessage(rawMessage);
+        }
+      },
+      onError: (_) => _handleSocketClosed(generation),
+      onDone: () => _handleSocketClosed(generation),
       cancelOnError: false,
     );
+  }
+
+  Future<void> _closeSocket() async {
+    ++_socketGeneration;
+    final subscription = _socketSubscription;
+    final channel = _channel;
+    _socketSubscription = null;
+    _channel = null;
+    _isSocketConnected = false;
+    await subscription?.cancel();
+    await channel?.sink.close();
   }
 
   void _handleSocketMessage(dynamic rawMessage) {
@@ -229,8 +253,11 @@ class TokenSaverVoiceService {
     return received == null || received.toString() == requestId;
   }
 
-  void _handleSocketClosed() {
+  void _handleSocketClosed(int generation) {
+    if (generation != _socketGeneration || !_isActive) return;
     _isSocketConnected = false;
+    _socketSubscription = null;
+    _channel = null;
     if (!_isActive) return;
     _setState(TokenSaverSessionState.connecting, 'Reconnecting securely…');
     _reconnectTimer?.cancel();
@@ -245,7 +272,7 @@ class TokenSaverVoiceService {
     try {
       await _openSocket();
     } catch (_) {
-      if (_isActive) _handleSocketClosed();
+      if (_isActive) _handleSocketClosed(_socketGeneration);
     }
   }
 
@@ -340,6 +367,7 @@ class TokenSaverVoiceService {
         _activeRequestId != null) return;
     if (_isRecentDuplicate(transcript)) {
       _partialTranscript = '';
+      _scheduleRecognizerRestart();
       return;
     }
     _lastDispatchedTranscript = _normalise(transcript);
@@ -365,7 +393,7 @@ class TokenSaverVoiceService {
       }));
     } catch (_) {
       _activeRequestId = null;
-      _handleSocketClosed();
+      _handleSocketClosed(_socketGeneration);
     }
   }
 
@@ -464,7 +492,8 @@ class TokenSaverVoiceService {
     if (!_isActive ||
         !_isSocketConnected ||
         _activeRequestId != null ||
-        _currentState == TokenSaverSessionState.speaking) return;
+        _currentState == TokenSaverSessionState.speaking ||
+        (_dispatchTimer?.isActive ?? false)) return;
     _restartTimer?.cancel();
     _restartTimer = Timer(const Duration(milliseconds: 450), () {
       unawaited(_startDeviceRecognition());
