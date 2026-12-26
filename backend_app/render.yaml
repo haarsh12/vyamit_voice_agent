@@ -73,7 +73,9 @@ services:
       - key: GOOGLE_TTS_LANGUAGE
         value: hi-IN
       - key: GOOGLE_TTS_MODEL
-        value: gemini-2.5-flash-tts
+        value: chirp_3
+      - key: GOOGLE_TTS_VOICE_NAME
+        value: hi-IN-Chirp3-HD-Achernar
       - key: ENABLE_ENHANCED_NOISE_CANCELLATION
         value: false
       

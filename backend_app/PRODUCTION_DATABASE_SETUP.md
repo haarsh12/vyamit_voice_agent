@@ -256,8 +256,8 @@ VERTEX_GEMINI_MODEL=gemini-2.5-flash
 
 # TTS Configuration
 GOOGLE_TTS_LANGUAGE=hi-IN
-GOOGLE_TTS_MODEL=gemini-2.5-flash-tts
-GOOGLE_TTS_VOICE=hi-IN-Neural2-B
+GOOGLE_TTS_MODEL=chirp_3
+GOOGLE_TTS_VOICE_NAME=hi-IN-Chirp3-HD-Achernar
 
 # ============================================================================
 # DEVELOPMENT

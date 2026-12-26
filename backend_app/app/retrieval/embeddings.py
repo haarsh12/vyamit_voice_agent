@@ -32,7 +32,7 @@ class VertexEmbeddingService:
             auth = load_vertex_authentication(self.settings)
             vertexai.init(
                 project=auth.project_id,
-                location=self.settings.google_cloud_location,
+                location=self.settings.vertex_location,
                 credentials=auth.credentials,
             )
             return TextEmbeddingModel.from_pretrained(self.settings.vertex_embedding_model)

@@ -1,7 +1,10 @@
 """Tests for the configured LiveKit voice-agent provider stack."""
 
+import pytest
+from pydantic import ValidationError
+
 from app.agent.providers import create_llm, create_stt, create_tts
-from app.config.settings import get_settings
+from app.config.settings import Settings, get_settings
 
 
 def test_stt_provider_is_google():
@@ -20,6 +23,15 @@ def test_tts_provider_is_google():
     tts = create_tts(settings)
     assert tts is not None
     assert "google" in str(type(tts)).lower()
+
+
+def test_tts_model_must_support_streaming():
+    """Prevent deploying a Gemini TTS model to LiveKit's streaming pipeline."""
+    with pytest.raises(ValidationError, match="chirp_3"):
+        Settings(_env_file=None, google_tts_model="gemini-2.5-flash-tts")
+
+    settings = Settings(_env_file=None, google_tts_model="chirp_3")
+    assert settings.google_tts_model == "chirp_3"
 
 
 def test_llm_is_google_gemini():

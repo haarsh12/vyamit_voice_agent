@@ -272,13 +272,15 @@ VERTEX_EMBEDDING_DIMENSION=768
 
 # Google Cloud Speech (for voice agent)
 GOOGLE_TTS_LANGUAGE=hi-IN
-GOOGLE_TTS_MODEL=gemini-2.5-flash-tts
-GOOGLE_TTS_VOICE=hi-IN-Neural2-B
+GOOGLE_TTS_MODEL=chirp_3
+GOOGLE_TTS_VOICE_NAME=hi-IN-Chirp3-HD-Achernar
 ```
 
 **Important**:
 - Replace `vyamit-production` with YOUR actual project ID
 - Keep the filename `vyamit-service-account.json` as is
+- Use `chirp_3` with a Chirp 3 HD voice for the LiveKit agent: Gemini TTS
+  models do not support its streaming synthesis path.
 
 ---
 

@@ -42,31 +42,36 @@ class Settings(BaseSettings):
     google_application_credentials: str | None = None
     google_cloud_project: str = ""
     google_cloud_location: str = "global"
-    google_api_key: SecretStr | None = None  # Free Gemini API key (alternative to Vertex AI)
-    # `latest_long` is supported by the installed Google STT integration and
-    # supports streaming recognition. Newer Chirp model identifiers vary by
-    # Google Speech API generation and must not be used without an upgrade.
+    google_api_key: SecretStr | None = None
+    
+    # STT configuration
     google_stt_model: str = "latest_long"
-    google_stt_languages: str = "hi-IN,mr-IN,en-IN"
+    google_stt_languages: str = "hi-IN"
     google_keyterms: str = "Vyamit,व्यामित,नमस्ते,धन्यवाद,मराठी"
-    # Keep the default on the model tier verified for this project. Deployments
-    # may override it, but unsupported preview tiers fail after STT completes
-    # and leave a LiveKit caller waiting without a spoken reply.
+    
+    # Vertex AI models
     vertex_gemini_model: str = "gemini-3.1-flash-lite"
-    # Keep the demo voice agent responsive when the Vertex project cannot
-    # generate. Enable only after billing/region eligibility is verified.
+    vertex_location: str = "us-central1"
+    
+    # LLM configuration - Using Gemini API directly
     livekit_cloud_llm_enabled: bool = False
-    # Token Saver must remain usable for billing when Vertex generation is
-    # unavailable. Enable only after this project's billing/region eligibility
-    # has been verified, because a provider rejection delays every voice turn.
+    livekit_ai_studio_enabled: bool = True
+    gemini_api_model: str = "gemini-3.5-flash"
+    gemini_temperature: float = Field(default=0.35, ge=0.0, le=1.0)
+    
+    # Token saver config
     token_saver_cloud_llm_enabled: bool = False
+    token_saver_ai_studio_enabled: bool = True
+    
+    # Embeddings (uses Vertex AI in us-central1)
     vertex_embedding_model: str = "text-embedding-004"
     vertex_embedding_dimension: int = Field(default=768, ge=1, le=4096)
 
-    # LiveKit voice uses Google Cloud for both streaming STT and TTS. Gemini
-    # remains the Vertex AI LLM; no third-party TTS credential is required.
+    # Gemini TTS models cannot stream through LiveKit. The Google plugin uses
+    # `chirp_3` as the model selector and a Chirp 3 HD name as its voice.
     google_tts_language: str = "hi-IN"
-    google_tts_model: str = "gemini-2.5-flash-tts"
+    google_tts_model: str = "chirp_3"
+    google_tts_voice_name: str = "hi-IN-Chirp3-HD-Achernar"
     google_tts_speaking_rate: float = Field(default=1.0, ge=0.6, le=1.5)
 
     fast2sms_api_key: SecretStr | None = None
@@ -79,6 +84,18 @@ class Settings(BaseSettings):
     @classmethod
     def normalise_environment(cls, value: str) -> str:
         return value.strip().lower()
+
+    @field_validator("google_tts_model")
+    @classmethod
+    def require_streaming_tts_model(cls, value: str) -> str:
+        """Reject models incompatible with LiveKit's streaming TTS pipeline."""
+
+        model = value.strip()
+        if model.lower() != "chirp_3":
+            raise ValueError(
+                "GOOGLE_TTS_MODEL must be 'chirp_3' because the LiveKit agent streams TTS."
+            )
+        return model
 
     @property
     def allowed_origins(self) -> list[str]:
